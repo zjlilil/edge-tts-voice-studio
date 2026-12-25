@@ -1,0 +1,32 @@
+# Secrets & local config
+.env
+.env.*
+!.env.example
+
+# User generated data & personal novel files (DO NOT COMMIT)
+data/
+novels/
+
+# Audio artifacts
+*.mp3
+*.wav
+*.pcm
+*.m4a
+*.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

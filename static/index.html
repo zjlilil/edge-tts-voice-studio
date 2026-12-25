@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bailian Voice Studio · 音色克隆与长文本合成</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("bailian_voice_studio_theme_v1");
+        var preferDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var theme = saved === "dark" || saved === "light" ? saved : (preferDark ? "dark" : "light");
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/styles.css?v=20261225a">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">DashScope</span>
+      <span>Bailian Voice Studio</span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="clone">🎭 音色克隆与管理</button>
+      <button class="tab" data-tab="tts">🎙️ 短文本合成</button>
+      <button class="tab" data-tab="long">📚 长文本任务（断点续传）</button>
+    </nav>
+    <div class="topbar-right">
+      <button id="btn-toggle-theme" class="btn btn-sm" title="切换护眼黑夜 / 明亮模式">🌙 护眼黑夜</button>
+      <button id="btn-open-models" class="btn btn-sm">📖 模型对比</button>
+      <span id="key-status-pill" class="key-pill">未设置 Key</span>
+      <button id="btn-open-settings" class="btn btn-sm">⚙️ 连接设置</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: Voice Clone & Manager -->
+    <section id="panel-clone" class="panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>创建复刻音色</h2>
+          <p class="hint">声音复刻本身通常免费，合成时按字符计费。支持<strong>直接上传本地文件</strong>（Base64 直传，免 OSS）。</p>
+
+          <div class="field mt-12">
+            <label>目标绑定模型 <span class="hint">必须与合成模型一致</span></label>
+            <select id="clone-model"></select>
+            <div id="clone-model-desc" class="model-meta-box"></div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label>音色备注名</label>
+              <input id="clone-name" type="text" placeholder="例如：我的旁白声音">
+            </div>
+            <div class="field">
+              <label>Prefix <span class="hint">仅英文数字≤10位</span></label>
+              <input id="clone-prefix" type="text" maxlength="10" value="myvoice" placeholder="myvoice">
+            </div>
+          </div>
+
+          <div class="field">
+            <label>参考音频来源</label>
+            <div class="row-wrap mb-8">
+              <label class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input type="radio" name="clone-src" value="file" checked style="width:auto;"> 上传本地音频（免 OSS）
+              </label>
+              <label class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input type="radio" name="clone-src" value="url" style="width:auto;"> 填写公网 URL
+              </label>
+            </div>
+
+            <div id="clone-file-box">
+              <div id="clone-dropzone" class="dropzone">
+                <div><strong>点击选择或拖入音频文件</strong></div>
+                <div class="hint mt-8">支持 WAV / MP3 / M4A · &lt;10MB · 单声道 · ≥24kHz · 推荐 10～20 秒清晰说话（勿用歌曲）</div>
+                <div id="clone-file-name" class="mono mt-8"></div>
+              </div>
+              <input id="clone-file-input" type="file" accept=".wav,.mp3,.m4a" class="hidden">
+              <div id="clone-inspect-result"></div>
+              <label id="clone-autoconvert-wrap" class="hint mt-8 hidden" style="display:flex;align-items:center;gap:6px;">
+                <input id="clone-autoconvert" type="checkbox" style="width:auto;"> 使用 ffmpeg 自动转为 24kHz / 16bit / 单声道 WAV
+              </label>
+            </div>
+
+            <div id="clone-url-box" class="hidden">
+              <input id="clone-url-input" type="url" placeholder="https://your-bucket.oss-cn-beijing.aliyuncs.com/sample.wav">
+            </div>
+          </div>
+
+          <div class="field">
+            <label>语种提示（可选）</label>
+            <select id="clone-lang">
+              <option value="">自动识别</option>
+              <option value="zh">中文 (zh)</option>
+              <option value="en">英文 (en)</option>
+              <option value="ja">日语 (ja)</option>
+              <option value="ko">韩语 (ko)</option>
+              <option value="yue">粤语 (yue)</option>
+            </select>
+          </div>
+
+          <button id="btn-clone-submit" class="btn btn-primary btn-block">开始克隆音色</button>
+          <div id="clone-progress-box"></div>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>我的云端复刻音色库</span>
+            <button id="btn-refresh-voices" class="btn btn-sm">🔄 刷新云端列表</button>
+          </h2>
+          <p class="hint">单个业务空间复刻音色有数量配额（如部分空间 30 个），不用的音色可在此删除。选中后可一键跳转到合成页并自动匹配绑定模型。</p>
+          <div id="voices-table-wrap" class="mt-12">
+            <div class="hint">点击「刷新云端列表」查看已创建的音色（需先设置 API Key）。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Quick Short-Text TTS -->
+    <section id="panel-tts" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>合成参数</h2>
+
+          <div class="field">
+            <label>合成模型</label>
+            <select id="tts-model"></select>
+            <div id="tts-model-desc" class="model-meta-box"></div>
+          </div>
+
+          <div class="field">
+            <label>音色选择 <span class="hint">支持全部系统/复刻/自定义</span></label>
+            <div class="voice-selected-box">
+              <div class="voice-selected-meta">
+                <div id="tts-voice-name" class="voice-selected-name">龙安欢_v3.1</div>
+                <div id="tts-voice-id" class="voice-selected-id">longanhuan_v3.1</div>
+              </div>
+              <button id="btn-tts-pick-voice" class="btn btn-sm">选择音色</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label>输出格式</label>
+              <select id="tts-format">
+                <option value="mp3">MP3</option>
+                <option value="wav">WAV</option>
+                <option value="pcm">PCM</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>采样率</label>
+              <select id="tts-samplerate">
+                <option value="24000" selected>24000 Hz</option>
+                <option value="48000">48000 Hz</option>
+                <option value="44100">44100 Hz</option>
+                <option value="22050">22050 Hz</option>
+                <option value="16000">16000 Hz</option>
+                <option value="8000">8000 Hz</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>语速 (rate) <span id="tts-rate-val" class="mono">1.0</span></label>
+            <input id="tts-rate" type="range" min="0.5" max="2.0" step="0.1" value="1.0">
+          </div>
+          <div class="field">
+            <label>音调/高低 (pitch) <span id="tts-pitch-val" class="mono">1.0</span></label>
+            <input id="tts-pitch" type="range" min="0.5" max="2.0" step="0.1" value="1.0">
+          </div>
+          <div class="field">
+            <label>音量 (volume) <span id="tts-volume-val" class="mono">50</span></label>
+            <input id="tts-volume" type="range" min="0" max="100" step="1" value="50">
+          </div>
+
+          <div id="tts-instruct-wrap" class="field">
+            <label>风格/方言指令 (instruction，可选)</label>
+            <textarea id="tts-instruction" style="min-height:66px;" placeholder="例如：年轻活泼的女性声音，语调上扬 / 请用粤语表达"></textarea>
+            <div id="tts-instruct-presets" class="row-wrap mt-8"></div>
+          </div>
+
+          <div id="tts-azure-style-wrap" class="field hidden">
+            <label>Azure 情感风格 (mstts:express-as)</label>
+            <div class="row">
+              <select id="tts-azure-style"></select>
+              <div style="flex:0 0 110px;">
+                <input id="tts-azure-degree" type="number" step="0.1" min="0.5" max="2.0" value="1.0" title="风格强度 0.5～2.0">
+              </div>
+            </div>
+            <div class="hint mt-8">右侧为风格强度（0.5～2.0，默认 1.0）。具体支持的风格随所选 Azure 音色而异。</div>
+          </div>
+
+          <label id="tts-ssml-wrap" class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input id="tts-ssml" type="checkbox" style="width:auto;"> 启用 SSML (enable_ssml)
+          </label>
+        </div>
+
+        <div class="card">
+          <h2>短文本合成 <span class="hint">单次 ≤ 20,000 字符</span></h2>
+          <div class="field">
+            <label>快捷插入情感 / 拟声标签（适用于 Qwen-Audio-3.1-TTS）</label>
+            <div id="tts-emotion-tags" class="row-wrap"></div>
+          </div>
+          <textarea id="tts-text" placeholder="输入要合成的文字...">欢迎使用 Bailian Voice Studio！这里可以直接上传本地音频克隆你的声音，也支持调整语速、音调高低和情感指令。</textarea>
+
+          <div class="cost-bar mt-12">
+            <span>字符数：<b id="tts-raw-chars">0</b></span>
+            <span>估算计费字符：<b id="tts-eff-chars">0</b></span>
+            <span>预计时长：<b id="tts-est-sec">0s</b></span>
+            <span>预估费用：<span id="tts-est-cost" class="cost-val">¥0.0000</span></span>
+            <span class="hint">（参考估算价，以百炼控制台账单为准）</span>
+          </div>
+
+          <div class="row-wrap mt-12">
+            <button id="btn-tts-run" class="btn btn-primary">▶ 生成并试听</button>
+            <a id="btn-tts-download" class="btn hidden" download="tts_output.mp3">⬇ 下载音频</a>
+            <span id="tts-meta" class="hint mono"></span>
+          </div>
+
+          <div id="tts-result" class="hidden mt-12">
+            <audio id="tts-audio" controls></audio>
+          </div>
+          <div id="tts-error"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Long-Text Batch Jobs -->
+    <section id="panel-long" class="panel">
+      <div class="card">
+        <h2>新建长文本任务 <span class="hint">自动智能分片 · 费用预估 · 断点续传 · 单段编辑重跑 · 自动合并</span></h2>
+        <div class="grid-2" style="grid-template-columns: 1fr 1fr;">
+          <div>
+            <div class="row">
+              <div class="field">
+                <label>任务标题</label>
+                <input id="long-title" type="text" placeholder="例如：第一章有声书">
+              </div>
+              <div class="field">
+                <label>上传 TXT / MD 文件</label>
+                <input id="long-file-input" type="file" accept=".txt,.md,.text" style="padding:5px;">
+              </div>
+            </div>
+            <div class="field">
+              <label>长文本内容 <span id="long-char-hint" class="hint">0 字符</span></label>
+              <textarea id="long-text" style="min-height:210px;" placeholder="粘贴任意长度的长文本，或上传 .txt / .md 文件..."></textarea>
+            </div>
+          </div>
+
+          <div>
+            <div class="row">
+              <div class="field">
+                <label>合成模型 <button type="button" class="link-btn" onclick="openModelsModal('long')">对比全部模型</button></label>
+                <select id="long-model"></select>
+              </div>
+              <div class="field">
+                <label>输出格式（推荐 WAV 无损合并）</label>
+                <select id="long-format">
+                  <option value="wav" selected>WAV（无损拼接+静音间隔）</option>
+                  <option value="mp3">MP3（体积小）</option>
+                </select>
+              </div>
+            </div>
+            <div id="long-model-desc" class="model-meta-box mb-8"></div>
+
+            <div class="field">
+              <label>音色选择</label>
+              <div class="voice-selected-box">
+                <div class="voice-selected-meta">
+                  <div id="long-voice-name" class="voice-selected-name">龙安欢_v3.1</div>
+                  <div id="long-voice-id" class="voice-selected-id">longanhuan_v3.1</div>
+                </div>
+                <button id="btn-long-pick-voice" class="btn btn-sm">选择音色</button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="field">
+                <label>每片最大字符数</label>
+                <input id="long-chunk-size" type="number" min="100" max="5000" value="500">
+              </div>
+              <div class="field">
+                <label>段间停顿 (ms)</label>
+                <input id="long-silence-ms" type="number" min="0" max="3000" value="250">
+              </div>
+              <div class="field">
+                <label>单价(元/万字，可选)</label>
+                <input id="long-custom-price" type="number" step="0.1" min="0" placeholder="按默认">
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="field">
+                <label>语速 <span id="long-rate-val" class="mono">1.0</span></label>
+                <input id="long-rate" type="range" min="0.5" max="2.0" step="0.1" value="1.0">
+              </div>
+              <div class="field">
+                <label>音调 <span id="long-pitch-val" class="mono">1.0</span></label>
+                <input id="long-pitch" type="range" min="0.5" max="2.0" step="0.1" value="1.0">
+              </div>
+              <div class="field">
+                <label>音量 <span id="long-volume-val" class="mono">50</span></label>
+                <input id="long-volume" type="range" min="0" max="100" step="1" value="50">
+              </div>
+            </div>
+
+            <div id="long-instruct-wrap" class="field">
+              <label>全局指令 (instruction，可选)</label>
+              <input id="long-instruction" type="text" placeholder="例如：温柔舒缓的声音，适合有声书朗读">
+              <div id="long-instruct-presets" class="row-wrap mt-8"></div>
+            </div>
+
+            <div id="long-azure-style-wrap" class="field hidden">
+              <label>Azure 全局情感风格 (mstts:express-as)</label>
+              <div class="row">
+                <select id="long-azure-style"></select>
+                <div style="flex:0 0 110px;">
+                  <input id="long-azure-degree" type="number" step="0.1" min="0.5" max="2.0" value="1.0" title="风格强度 0.5～2.0">
+                </div>
+              </div>
+            </div>
+
+            <div class="row-wrap">
+              <button id="btn-long-estimate" class="btn">📊 预估费用与分片</button>
+              <button id="btn-long-preview" class="btn">🎧 试听当前效果</button>
+              <button id="btn-long-create" class="btn btn-primary">创建任务</button>
+              <button id="btn-long-create-start" class="btn btn-primary">创建并立即开始</button>
+            </div>
+            <div id="long-preview-hint" class="hint mt-8">提示：在左侧文本框<strong>选中一段文字</strong>再点「🎧 试听当前效果」会直接试听选中内容；未选中时默认试听第 1 片（结合当前模型、音色、语速、音调、音量与全局指令）。</div>
+          </div>
+        </div>
+
+        <div id="long-preview-box" class="hidden mt-12"></div>
+        <div id="long-estimate-box" class="hidden mt-12"></div>
+      </div>
+
+      <div class="grid-2" style="grid-template-columns: 330px 1fr;">
+        <div class="card">
+          <h2>
+            <span>任务列表</span>
+            <button id="btn-refresh-jobs" class="btn btn-sm">刷新</button>
+          </h2>
+          <div id="jobs-list"><div class="hint">暂无任务</div></div>
+        </div>
+
+        <div class="card">
+          <h2>任务详情与断点管理</h2>
+          <div id="job-detail"><div class="hint">在左侧选择一个任务查看分片进度、暂停/断点继续、单段重跑与合并下载。</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings Dialog -->
+  <dialog id="settings-dialog">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2>⚙️ 连接与余额设置</h2>
+        <button class="btn btn-sm" id="btn-close-settings">关闭</button>
+      </div>
+      <p class="hint">凭据仅保存在当前浏览器的 localStorage 中，服务端仅监听 <code>127.0.0.1</code>。留空时将读取项目目录 <code>.env</code>。</p>
+      <div class="field mt-12">
+        <label>DASHSCOPE_API_KEY</label>
+        <input id="set-api-key" type="password" placeholder="sk-...">
+      </div>
+      <div class="field">
+        <label>Workspace ID（可选）</label>
+        <input id="set-workspace" type="text" placeholder="留空使用默认网关">
+      </div>
+      <div class="field">
+        <label>Base URL（可选）</label>
+        <input id="set-base-url" type="text" placeholder="https://dashscope.aliyuncs.com">
+      </div>
+      <div class="field">
+        <label>账户参考余额（元，仅用于费用提醒）</label>
+        <input id="set-balance" type="number" step="0.01" value="50.00">
+      </div>
+      <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">
+      <h3 style="margin:0 0 6px;font-size:14px;">微软 Azure AI Speech（可选，不填也能用免费 Edge-TTS）</h3>
+      <p class="hint" style="margin:0 0 10px;">Azure F0 免费层每月赠送 50 万字符。使用免费 <code>Edge-TTS</code> 无需填写任何密钥。</p>
+      <div class="row">
+        <div class="field">
+          <label>AZURE_SPEECH_KEY</label>
+          <input id="set-azure-key" type="password" placeholder="可选，留空不影响百炼/Edge-TTS">
+        </div>
+        <div class="field">
+          <label>AZURE_SPEECH_REGION</label>
+          <input id="set-azure-region" type="text" placeholder="例如 eastasia / eastus / chinaeast2">
+        </div>
+      </div>
+      <div class="field">
+        <label>Azure 自定义端点（可选）</label>
+        <input id="set-azure-endpoint" type="text" placeholder="留空自动按 Region 生成">
+      </div>
+      <div class="row-wrap mt-12" style="justify-content:flex-end;">
+        <button id="btn-clear-settings" class="btn btn-danger">清空本地凭据</button>
+        <button id="btn-save-settings" class="btn btn-primary">保存设置</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Voice Picker Dialog -->
+  <dialog id="voice-dialog">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2>选择音色（支持系统 / 复刻 / 任意自定义 ID）</h2>
+        <button class="btn btn-sm" id="btn-close-voice">关闭</button>
+      </div>
+      <div class="row-wrap mb-8">
+        <button class="btn btn-sm btn-primary" data-vtab="system" id="vtab-system">系统音色</button>
+        <button class="btn btn-sm" data-vtab="cloned" id="vtab-cloned">我的复刻音色</button>
+        <button class="btn btn-sm" data-vtab="custom" id="vtab-custom">手动输入音色 ID</button>
+        <input id="voice-search" type="text" placeholder="搜索名称 / ID / 方言 / 性别..." style="flex:1;min-width:180px;padding:5px 10px;font-size:13px;">
+      </div>
+
+      <div id="vpanel-system">
+        <div class="row-wrap mb-8">
+          <button id="btn-sync-ms-voices" class="btn btn-sm hidden">🔄 同步微软全部在线音色</button>
+          <div id="voice-system-note" class="hint" style="flex:1;"></div>
+        </div>
+        <div id="voice-system-grid" class="voice-grid"></div>
+      </div>
+
+      <div id="vpanel-cloned" class="hidden">
+        <div class="row-wrap mb-8">
+          <button id="btn-dialog-refresh-voices" class="btn btn-sm">🔄 同步云端复刻音色</button>
+          <span class="hint">选中复刻音色时会自动切换到其绑定的模型。</span>
+        </div>
+        <div id="voice-cloned-grid" class="voice-grid"></div>
+      </div>
+
+      <div id="vpanel-custom" class="hidden">
+        <p class="hint">如果阿里云新上线了本文档目录里尚未收录的音色（如外语、小语种或声音设计生成的 ID），可在此直接填写：</p>
+        <div class="field mt-12">
+          <label>自定义 Voice ID</label>
+          <input id="custom-voice-input" type="text" placeholder="例如：longanhuan_v3.1 或其他任意官方音色 ID">
+        </div>
+        <div class="field">
+          <label>显示名称（可选）</label>
+          <input id="custom-voice-name" type="text" placeholder="可选备注">
+        </div>
+        <button id="btn-apply-custom-voice" class="btn btn-primary">使用此音色</button>
+        <p class="hint mt-12">注意：音色必须属于当前选中的模型，跨模型混用会报错。</p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Models Comparison Dialog -->
+  <dialog id="models-dialog" class="dialog-wide">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2>📖 阿里云百炼 TTS 模型对比与选型指南</h2>
+        <button class="btn btn-sm" id="btn-close-models">关闭</button>
+      </div>
+      <div class="rec-grid">
+        <div class="rec-card">
+          <div class="rec-title">🎧 小说有声书 / 专业配音（系统音色）</div>
+          <div class="rec-model">qwen-audio-3.1-tts-plus</div>
+          <div class="rec-why">情感与韵律最强，1.4 元/万字符（比 v3-plus 更便宜）</div>
+        </div>
+        <div class="rec-card">
+          <div class="rec-title">⚡ 低延迟试听 / 实时交互</div>
+          <div class="rec-model">qwen-audio-3.1-tts-flash</div>
+          <div class="rec-why">响应快、支持情感标签与指令；按 Token 计费</div>
+        </div>
+        <div class="rec-card">
+          <div class="rec-title">🎙️ 自有克隆音色 + 高性价比/高品质</div>
+          <div class="rec-model">cosyvoice-v3.5-flash / plus</div>
+          <div class="rec-why">克隆效果升级，0.8 / 1.5 元/万字符（不含系统音色）</div>
+        </div>
+        <div class="rec-card">
+          <div class="rec-title">🗂️ 想要丰富系统音色（童声/方言等）</div>
+          <div class="rec-model">cosyvoice-v3-flash</div>
+          <div class="rec-why">预置音色多，开箱即用，1.0 元/万字符</div>
+        </div>
+        <div class="rec-card">
+          <div class="rec-title">🆓 零成本听书草稿 / 晓晓云希云健</div>
+          <div class="rec-model">edge-tts-neural</div>
+          <div class="rec-why">完全免费免 Key，自动同步几百个微软在线音色（仅 MP3）</div>
+        </div>
+        <div class="rec-card">
+          <div class="rec-title">☁️ 微软官方稳定 API + 情绪风格</div>
+          <div class="rec-model">azure-speech-neural</div>
+          <div class="rec-why">每月 50 万字符免费（F0），支持 SSML 耳语/叙事/悲伤等风格</div>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table id="models-compare-table">
+          <thead>
+            <tr>
+              <th>模型</th>
+              <th>定位与音质</th>
+              <th>能力支持</th>
+              <th>参考计费（北京原价）</th>
+              <th>适用场景 / 注意点</th>
+              <th style="width:84px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="models-compare-tbody"></tbody>
+        </table>
+      </div>
+      <p class="hint mt-8">说明：价格与新人免费额度均来自阿里云百炼公开文档，实际账单与可用额度请以 <a href="https://bailian.console.aliyun.com" target="_blank" rel="noopener noreferrer">百炼控制台</a> 为准；<code>qwen-audio-3.1-tts-flash</code> 实际按 Token 计费，页面里的 ¥ 金额为粗略估算参考。</p>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+  <script src="/static/app.js?v=20261225a"></script>
+</body>
+</html>
