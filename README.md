@@ -1,10 +1,10 @@
-# Bailian Voice Studio
+# Edge-TTS Voice Studio · 微软免费语音 & 阿里云百炼有声书工作台
 
-一个面向小说有声书与长文本配音的**本地多引擎语音合成与声音复刻工作台**，基于 FastAPI + 原生 HTML/CSS/JS 构建，零前端构建步骤，开箱即用。
+> **免费微软 Edge-TTS（免 Key、300+ 在线神经音色）+ 阿里云百炼声音复刻（Qwen-Audio-3.1 / CosyVoice）+ 微软 Azure 官方 SSML** 三引擎本地语音合成工作台。基于 FastAPI + 原生 HTML/CSS/JS 构建，零前端构建步骤，开箱即用。
 
 集成了三大引擎：
+- **微软 Edge-TTS（免费免 Key，启动即用）**：通过社区 `edge-tts` 调用微软在线神经语音（可实时同步 300+ 音色，含晓晓、云希、云健、粤语、东北话、陕西话等），适合零成本试听与有声书草稿。
 - **阿里云百炼（DashScope）**：Qwen-Audio-3.1-TTS / CosyVoice v2·v3·v3.5，支持**本地音频直传声音复刻（免 OSS）**、`instruction` 自然语言控语调/方言、以及 `[excited]` / `[whispers]` 等行内情感与拟声标签。
-- **微软 Edge-TTS（免费免 Key）**：通过社区 `edge-tts` 调用微软在线神经语音（可实时同步 300+ 音色，含晓晓、云希、云健、粤语、东北话、陕西话等），适合零成本试听与有声书草稿。
 - **微软 Azure AI Speech（官方 API）**：通过 REST + SSML 调用官方神经语音，支持 `mstts:express-as` 情绪风格（耳语、轻松叙事、悲伤、恐惧、严肃等）与强度调节，同时兼容国际版与中国区端点。
 
 ---
@@ -71,8 +71,8 @@
 ### 方式二：手动启动
 
 ```bash
-git clone https://github.com/zjlilil/bailian-voice-studio.git
-cd bailian-voice-studio
+git clone https://github.com/zjlilil/edge-tts-voice-studio.git
+cd edge-tts-voice-studio
 python -m pip install -r requirements.txt
 python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
@@ -94,7 +94,7 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ## 项目结构
 
 ```text
-bailian-voice-studio/
+edge-tts-voice-studio/
 ├── app.py                    # FastAPI 后端服务与任务调度
 ├── dashscope_service.py      # 阿里云百炼 SDK 2.x 封装（克隆 + TTS）
 ├── microsoft_tts_service.py  # 微软 Edge-TTS 与 Azure Speech REST 封装
